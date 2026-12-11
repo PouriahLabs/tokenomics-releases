@@ -4,6 +4,9 @@
 // does the reply matter: a held prompt's decision, or nothing to let Claude Code ask as usual.
 // Usage: node relay.mjs [permission]
 // The app listens on 23821; one from before the port moved listens on 53821 only.
+// When Claude Code started this hook, not when Node got this far: activity hooks run async, so two
+// relays can reach the app out of order, and the app drops one older than what it already applied.
+const startedAt = Math.round(Date.now() - process.uptime() * 1000);
 import { readFileSync } from 'node:fs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -50,13 +53,12 @@ function decisionOnly(text) {
 let body = '';
 for await (const chunk of process.stdin) body += chunk;
 const ptyId = process.env.TOKENOMICS_PTY_ID;
-if (ptyId) {
-  try {
-    const event = JSON.parse(body);
-    event.tokenomics_pty_id = ptyId;
-    body = JSON.stringify(event);
-  } catch (_) { /* leave the original payload for the core to validate */ }
-}
+try {
+  const event = JSON.parse(body);
+  if (ptyId) event.tokenomics_pty_id = ptyId;
+  event.tokenomics_sent_at = startedAt;
+  body = JSON.stringify(event);
+} catch (_) { /* leave the original payload for the core to validate */ }
 
 for (const url of URLS) {
   const nonce = KEY ? randomBytes(16).toString('hex') : null;
